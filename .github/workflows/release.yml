@@ -93,11 +93,7 @@ jobs:
       - name: Generar cuerpo de la release
         run: |
           set -euo pipefail
-          {
-            echo "# Snort Fortress ${VERSION}"
-            echo ""
-            cat docs/RELEASE-NOTES.md
-          } > dist/release-body.md
+          cp docs/RELEASE-NOTES.md dist/release-body.md
           cat dist/release-body.md
 
       - name: Publicar release
