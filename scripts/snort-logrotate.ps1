@@ -16,6 +16,7 @@ param(
     [long]$MaxAlertBytes = 10485760,
     [int]$KeepArchives = 14,
     [int]$PacketLogRetentionHours = 24,
+    [int]$KeepServiceLogs = 10,
     [switch]$Force
 )
 
@@ -49,6 +50,27 @@ foreach ($pl in $pktLogs) {
     if ($pl.LastWriteTime -lt $cutoff -or $idx -gt 5) {
         Remove-Item -Path $pl.FullName -Force -ErrorAction SilentlyContinue
     }
+}
+
+# 1.5. Rotar/purgar logs historicos de NSSM (conservar los KeepServiceLogs mas recientes)
+#      y rotar snort-notify.log si supera 1 MB.
+foreach ($prefix in @('snort-service.stderr-', 'snort-service.stdout-')) {
+    $svcLogs = @(Get-ChildItem -Path $LogDir -Filter ($prefix + '*.log') -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
+    if ($svcLogs.Count -gt $KeepServiceLogs) {
+        $removed = 0
+        $svcLogs | Select-Object -Skip $KeepServiceLogs | ForEach-Object {
+            Remove-Item -Path $_.FullName -Force -ErrorAction SilentlyContinue
+            if (-not (Test-Path -LiteralPath $_.FullName)) { $removed++ }
+        }
+        if ($removed -gt 0) { Write-RotateLog 'INFO' ("Purgados {0} logs historicos de NSSM ({1})." -f $removed, $prefix) }
+    }
+}
+$notifyLog = Join-Path (Join-Path $LogDir 'notify') 'snort-notify.log'
+if ((Test-Path -LiteralPath $notifyLog) -and ((Get-Item -LiteralPath $notifyLog -ErrorAction SilentlyContinue).Length -gt 1MB)) {
+    $notifyOld = $notifyLog + '.old'
+    if (Test-Path -LiteralPath $notifyOld) { Remove-Item -LiteralPath $notifyOld -Force -ErrorAction SilentlyContinue }
+    Move-Item -LiteralPath $notifyLog -Destination $notifyOld -Force -ErrorAction SilentlyContinue
+    Write-RotateLog 'INFO' 'snort-notify.log rotado a .old (superaba 1 MB).'
 }
 
 # 2. Rotar alert.ids si supera MaxAlertBytes o si se solicita -Force

@@ -51,6 +51,11 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+# Parametros de automatizacion expuestos al ambito de script para funciones internas.
+$script:LineasParam = $Lineas
+$script:SidParam = $Sid
+$script:VerifyArgsParam = $VerifyArgs
+
 # --- Comprobacion de permisos de administrador ---
 $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
@@ -547,7 +552,7 @@ function Invoke-VerifyOption {
         $mode = Read-Host '  Elige [1]'
         if ([string]::IsNullOrWhiteSpace($mode)) { $mode = '1' }
         if ($mode -eq '6') { return }
-    } elseif ($VerifyArgs -ne '') {
+    } elseif ($script:VerifyArgsParam -ne '') {
         $mode = 'custom'
     }
     $verifyArgList = @()
@@ -557,7 +562,7 @@ function Invoke-VerifyOption {
         '3' { $verifyArgList = @('-SkipLoopback') }
         '4' { $verifyArgList = @('-TestRecovery') }
         '5' { $verifyArgList = @('-Standalone') }
-        'custom' { $verifyArgList = @($VerifyArgs -split '\s+' | Where-Object { $_ -ne '' }) }
+        'custom' { $verifyArgList = @($script:VerifyArgsParam -split '\s+' | Where-Object { $_ -ne '' }) }
         default { Write-Host '  Opcion no valida.' -ForegroundColor Yellow; return }
     }
     Write-Host ''
@@ -1088,15 +1093,15 @@ function Invoke-MenuOption {
     switch ($Choice) {
         '1' { Show-Status }
         '2' {
-            $n = $Lineas
+            $n = $script:LineasParam
             if (-not $script:NonInteractive) {
                 $inp = Read-Host ('  Numero de alertas a mostrar [{0}]' -f $n)
                 if ($inp -match '^\d+$') { $n = [int]$inp }
             }
-            Show-Alerts -Count $n -OnlySid $Sid
+            Show-Alerts -Count $n -OnlySid $script:SidParam
         }
         '3' {
-            $s = $Sid
+            $s = $script:SidParam
             if (-not $script:NonInteractive -and $s -eq '') {
                 $s = Read-Host '  Buscar SID (Enter para listar todas las reglas)'
                 if ($null -eq $s) { $s = '' }

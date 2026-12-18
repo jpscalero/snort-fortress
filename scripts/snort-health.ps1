@@ -60,16 +60,35 @@ if ($needRestart) {
         Write-HealthLog 'ERROR' 'Tres reinicios en una hora; no se reinicia otra vez. Revisa SnortIDS y alert.ids.'
         exit 1
     }
-    Write-HealthLog 'WARN' "Reiniciando SnortIDS (estado=$($svc.Status), proceso=$([bool]$proc), alertAgeMin=$age)."
+    $svcMutex = New-Object System.Threading.Mutex($false, 'Global\FortressSnortService')
+    $svcMutexGot = $false
+    try { $svcMutexGot = $svcMutex.WaitOne(15000) } catch [System.Threading.AbandonedMutexException] { $svcMutexGot = $true } catch { $svcMutexGot = $false }
+    if (-not $svcMutexGot) {
+        Write-HealthLog 'SKIP' 'El watchdog u otro proceso esta operando SnortIDS; se omite el reinicio.'
+        $svcMutex.Dispose()
+        exit 0
+    }
     try {
-        Restart-Service -Name 'SnortIDS' -Force -ErrorAction Stop
-        (Get-Service -Name 'SnortIDS').WaitForStatus('Running', [TimeSpan]::FromSeconds(30))
-        $restarts += (Get-Date)
-        $restarts | ConvertTo-Json | Set-Content -Path $stateFile -Encoding UTF8
-        Write-HealthLog 'INFO' 'SnortIDS arrancado correctamente.'
-    } catch {
-        Write-HealthLog 'ERROR' "No se pudo arrancar SnortIDS: $($_.Exception.Message)"
-        exit 1
+        $svc = Get-Service -Name 'SnortIDS' -ErrorAction SilentlyContinue
+        $procNow = Get-Process -Name 'snort' -ErrorAction SilentlyContinue
+        if ($svc -and $svc.Status -eq 'Running' -and $procNow) {
+            Write-HealthLog 'SKIP' 'SnortIDS ya recuperado por otro componente (watchdog); no se reinicia.'
+        } else {
+            Write-HealthLog 'WARN' "Reiniciando SnortIDS (estado=$($svc.Status), proceso=$([bool]$procNow), alertAgeMin=$age)."
+            try {
+                Restart-Service -Name 'SnortIDS' -Force -ErrorAction Stop
+                (Get-Service -Name 'SnortIDS').WaitForStatus('Running', [TimeSpan]::FromSeconds(30))
+                $restarts += (Get-Date)
+                $restarts | ConvertTo-Json | Set-Content -Path $stateFile -Encoding UTF8
+                Write-HealthLog 'INFO' 'SnortIDS arrancado correctamente.'
+            } catch {
+                Write-HealthLog 'ERROR' "No se pudo arrancar SnortIDS: $($_.Exception.Message)"
+                exit 1
+            }
+        }
+    } finally {
+        try { $svcMutex.ReleaseMutex() } catch { $null = $_ }
+        $svcMutex.Dispose()
     }
 }
 

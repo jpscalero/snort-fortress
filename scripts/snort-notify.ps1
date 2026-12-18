@@ -6,9 +6,22 @@
 .DESCRIPTION
     Monitoriza C:\Snort\log\alert.ids en tiempo real contemplando rotacion de ficheros,
     aplica deduplicacion/rate-limit por SID y agrupacion de rafagas, sanitiza IPs
-    internas y envia notificaciones push a ntfy (preferentemente a traves de Tor SOCKS5
-    con respaldo HTTPS TLS 1.2+). El topic de alta entropia se almacena cifrado con DPAPI
-    en C:\Snort\etc\notify.env.
+    internas y envia notificaciones push a ntfy a traves de Tor SOCKS5.
+
+    Privacidad fail-closed: cuando SNORT_NTFY_VIA_TOR=1 (modo conjunto con The
+    Fortress) y Tor falla o no esta disponible, NO se hace respaldo automatico
+    por HTTPS directo. El respaldo directo solo se usa si el usuario activa
+    explicitamente SNORT_NTFY_ALLOW_DIRECT_FALLBACK=1 (expone la IP real al
+    servidor ntfy) o si SNORT_NTFY_VIA_TOR=0 (modo autonomo sin Tor).
+
+    Cada intento por Tor usa un tiempo maximo acotado y, si falla, reintenta una
+    vez con credenciales SOCKS5 efimeras (--proxy-user) para forzar un circuito
+    distinto en Tor (IsolateSOCKSAuth). La URL del topic y el token nunca se
+    pasan en la linea de comandos: van en un fichero temporal de configuracion
+    de curl con ACL restringida que se borra en finally.
+
+    El topic de alta entropia se almacena cifrado con DPAPI en
+    C:\Snort\etc\notify.env.
 #>
 
 [CmdletBinding()]
@@ -34,6 +47,10 @@ try {
 } catch { $null = $_ }
 
 $script:DpapiEntropy = [System.Text.Encoding]::ASCII.GetBytes('Fortress-Snort-Notify-DPAPI-v1')
+$script:TorMaxTimeSeconds = 8
+$script:TorAttempts = 2
+$script:TorBackoffSeconds = 60
+$script:CurlPath = if (Test-Path (Join-Path $env:SystemRoot 'System32\curl.exe')) { Join-Path $env:SystemRoot 'System32\curl.exe' } else { 'curl.exe' }
 
 function Protect-DpapiSecret {
     param([string]$PlainText)
@@ -78,7 +95,9 @@ function Save-NotifyEnv {
         [string]$Path,
         [string]$NtfyUrl,
         [string]$NtfyToken = '',
-        [string]$ViaTor = '1'
+        [string]$ViaTor = '1',
+        [string]$StrictTor = '1',
+        [string]$AllowDirectFallback = '0'
     )
     $dir = Split-Path -Parent $Path
     if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
@@ -88,7 +107,9 @@ function Save-NotifyEnv {
         '# Configuracion cifrada DPAPI de notificaciones Snort IDS (The Fortress)',
         "SNORT_NTFY_URL=$encUrl",
         "SNORT_NTFY_TOKEN=$encTok",
-        "SNORT_NTFY_VIA_TOR=$ViaTor"
+        "SNORT_NTFY_VIA_TOR=$ViaTor",
+        "SNORT_NTFY_STRICT_TOR=$StrictTor",
+        "SNORT_NTFY_ALLOW_DIRECT_FALLBACK=$AllowDirectFallback"
     )
     [System.IO.File]::WriteAllLines($Path, $lines, (New-Object System.Text.UTF8Encoding($false)))
     & icacls $Path /inheritance:r /grant:r '*S-1-5-18:F' '*S-1-5-32-544:F' '*S-1-5-19:R' 2>&1 | Out-Null
@@ -100,6 +121,8 @@ function Get-NotifyConfig {
         Url = ''
         Token = ''
         ViaTor = $true
+        StrictTor = $true
+        AllowDirectFallback = $false
     }
     if (-not (Test-Path $Path)) { return [pscustomobject]$cfg }
     $raw = [System.IO.File]::ReadAllText($Path, [System.Text.Encoding]::UTF8)
@@ -111,6 +134,16 @@ function Get-NotifyConfig {
     if ($mTor.Success) {
         $v = $mTor.Groups[1].Value.Trim()
         $cfg.ViaTor = ($v -eq '1' -or $v -ieq 'true')
+    }
+    $mStrict = [regex]::Match($raw, '(?m)^[ \t]*SNORT_NTFY_STRICT_TOR[ \t]*=[ \t]*([^\r\n]+)')
+    if ($mStrict.Success) {
+        $vs = $mStrict.Groups[1].Value.Trim()
+        $cfg.StrictTor = -not ($vs -eq '0' -or $vs -ieq 'false')
+    }
+    $mAllow = [regex]::Match($raw, '(?m)^[ \t]*SNORT_NTFY_ALLOW_DIRECT_FALLBACK[ \t]*=[ \t]*([^\r\n]+)')
+    if ($mAllow.Success) {
+        $va = $mAllow.Groups[1].Value.Trim()
+        $cfg.AllowDirectFallback = ($va -eq '1' -or $va -ieq 'true')
     }
     return [pscustomobject]$cfg
 }
@@ -136,7 +169,7 @@ if ($RotateTopic) {
     if (-not $isAdmin) { Write-Error "RotateTopic requiere privilegios de Administrador."; exit 1 }
     $existing = Get-NotifyConfig -Path $EnvFile
     $newUrl = New-HighEntropyNtfyUrl -BaseUrl $NtfyBaseUrl
-    Save-NotifyEnv -Path $EnvFile -NtfyUrl $newUrl -NtfyToken $existing.Token -ViaTor ($(if ($existing.ViaTor) { '1' } else { '0' }))
+    Save-NotifyEnv -Path $EnvFile -NtfyUrl $newUrl -NtfyToken $existing.Token -ViaTor ($(if ($existing.ViaTor) { '1' } else { '0' })) -StrictTor ($(if ($existing.StrictTor) { '1' } else { '0' })) -AllowDirectFallback ($(if ($existing.AllowDirectFallback) { '1' } else { '0' }))
     Write-Output "Nuevo topic ntfy generado y cifrado con DPAPI en $EnvFile"
     Write-Output "URL de suscripcion (guardala en tu app ntfy y no la compartas): $newUrl"
     exit 0
@@ -199,6 +232,94 @@ function Test-TorSocksUp {
     }
 }
 
+function ConvertTo-CurlQuoted {
+    param([string]$Value)
+    if ($null -eq $Value) { return '""' }
+    return ('"' + ($Value -replace '\\', '\\\\' -replace '"', '\"') + '"')
+}
+
+function Invoke-NtfyTorPush {
+    # Un intento por Tor SOCKS5. La URL y el token van en un fichero de configuracion
+    # temporal de curl (ACL restringida) para no exponerlos en Win32_Process.CommandLine.
+    param(
+        [string]$Url,
+        [string]$Token,
+        [string]$SafeTitle,
+        [string]$Body,
+        [string]$Priority,
+        [string]$Tags,
+        [string]$IsolationUser = '',
+        [int]$MaxTimeSeconds = 8
+    )
+    $cfgFile = Join-Path $env:TEMP ('fortress-ntfy-' + [guid]::NewGuid().ToString('N') + '.curlcfg')
+    $proc = $null
+    try {
+        $lines = New-Object System.Collections.Generic.List[string]
+        $lines.Add('url = ' + (ConvertTo-CurlQuoted -Value $Url))
+        $lines.Add('header = ' + (ConvertTo-CurlQuoted -Value ('Title: ' + $SafeTitle)))
+        $lines.Add('header = ' + (ConvertTo-CurlQuoted -Value ('Priority: ' + $Priority)))
+        $lines.Add('header = ' + (ConvertTo-CurlQuoted -Value ('Tags: ' + $Tags)))
+        $lines.Add('header = "Content-Type: text/plain; charset=utf-8"')
+        if ($Token) {
+            $lines.Add('header = ' + (ConvertTo-CurlQuoted -Value ('Authorization: Bearer ' + $Token)))
+        }
+        [System.IO.File]::WriteAllLines($cfgFile, $lines, (New-Object System.Text.UTF8Encoding($false)))
+        & icacls $cfgFile /inheritance:r /grant:r '*S-1-5-18:F' '*S-1-5-32-519:R' '*S-1-5-19:R' 2>&1 | Out-Null
+
+        $psi = New-Object System.Diagnostics.ProcessStartInfo
+        $psi.FileName = $script:CurlPath
+        $argList = @(
+            '-sS',
+            '--socks5-hostname', '127.0.0.1:9050',
+            '--max-time', [string]$MaxTimeSeconds,
+            '--connect-timeout', '5',
+            '-K', $cfgFile,
+            '--data-binary', '@-'
+        )
+        if ($IsolationUser) {
+            $argList += @('--proxy-user', ($IsolationUser + ':isolate'))
+        }
+        $psi.Arguments = ($argList | ForEach-Object {
+            if ($_ -match '[\s"]') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ }
+        }) -join ' '
+        $psi.RedirectStandardInput = $true
+        $psi.RedirectStandardOutput = $true
+        $psi.RedirectStandardError = $true
+        $psi.UseShellExecute = $false
+        $psi.CreateNoWindow = $true
+        $psi.StandardOutputEncoding = [System.Text.Encoding]::UTF8
+        $psi.StandardErrorEncoding = [System.Text.Encoding]::UTF8
+
+        $proc = [System.Diagnostics.Process]::Start($psi)
+        $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+        $bytes = $utf8NoBom.GetBytes($Body)
+        $proc.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
+        $proc.StandardInput.Close()
+        $exited = $proc.WaitForExit(($MaxTimeSeconds + 3) * 1000)
+        if (-not $exited) {
+            try { $proc.Kill() } catch { $null = $_ }
+            return [pscustomobject]@{ Sent = $false; Error = 'curl-timeout-local' }
+        }
+        $out = ''
+        $err = ''
+        try { $out = $proc.StandardOutput.ReadToEnd() } catch { $null = $_ }
+        try { $err = $proc.StandardError.ReadToEnd() } catch { $null = $_ }
+        if ($proc.ExitCode -eq 0 -and $out -match '"id"\s*:') {
+            return [pscustomobject]@{ Sent = $true; Error = $null }
+        }
+        $errShort = ($err -replace '[\r\n]+', ' ').Trim()
+        if ($errShort.Length -gt 160) { $errShort = $errShort.Substring(0, 160) }
+        return [pscustomobject]@{ Sent = $false; Error = ("curl-exit-$($proc.ExitCode)" + $(if ($errShort) { ': ' + $errShort } else { '' })) }
+    } catch {
+        return [pscustomobject]@{ Sent = $false; Error = ('curl-exception-' + $_.Exception.GetType().Name) }
+    } finally {
+        if ($proc) { try { $proc.Dispose() } catch { $null = $_ } }
+        if (Test-Path -LiteralPath $cfgFile) {
+            try { Remove-Item -LiteralPath $cfgFile -Force -ErrorAction SilentlyContinue } catch { $null = $_ }
+        }
+    }
+}
+
 function Send-SnortNtfyPush {
     param(
         [string]$Title,
@@ -207,67 +328,44 @@ function Send-SnortNtfyPush {
         [string]$Tags = 'shield',
         $Config
     )
-    if (-not $Config -or -not $Config.Url) { return [pscustomobject]@{ Sent = $false; Transport = 'none'; Error = 'No NTFY URL' } }
+    if (-not $Config -or -not $Config.Url) { return [pscustomobject]@{ Sent = $false; Transport = 'none'; Error = 'No NTFY URL'; TorBlocked = $false; Fallback = $false } }
     try {
         $uri = [Uri]$Config.Url
         if ($uri.Scheme -ine 'https' -and -not ($uri.Scheme -ieq 'http' -and $uri.Host -in @('127.0.0.1', 'localhost'))) {
-            return [pscustomobject]@{ Sent = $false; Transport = 'rejected'; Error = 'Insecure URL scheme' }
+            return [pscustomobject]@{ Sent = $false; Transport = 'rejected'; Error = 'Insecure URL scheme'; TorBlocked = $false; Fallback = $false }
         }
     } catch {
-        return [pscustomobject]@{ Sent = $false; Transport = 'invalid'; Error = 'Invalid URL' }
+        return [pscustomobject]@{ Sent = $false; Transport = 'invalid'; Error = 'Invalid URL'; TorBlocked = $false; Fallback = $false }
     }
 
     # Evitar caracteres no-ASCII en cabeceras HTTP para compatibilidad universal con curl/WinHTTP
     $safeTitle = $Title -replace '[^\x20-\x7E]', ''
+    $viaTor = [bool]$Config.ViaTor
+    $allowDirect = $false
+    if ($Config.PSObject.Properties['AllowDirectFallback'] -and $Config.AllowDirectFallback) { $allowDirect = $true }
 
-    # 1. Intentar por Tor SOCKS5 si esta habilitado y puerto 9050 activo
-    if ($Config.ViaTor -and (Test-TorSocksUp)) {
-        try {
-            $psi = New-Object System.Diagnostics.ProcessStartInfo
-            $psi.FileName = 'curl.exe'
-            $argList = @(
-                '-sS',
-                '--socks5-hostname', '127.0.0.1:9050',
-                '--max-time', '20',
-                '-X', 'POST',
-                '-H', ('Title: ' + $safeTitle),
-                '-H', ('Priority: ' + $Priority),
-                '-H', ('Tags: ' + $Tags),
-                '-H', 'Content-Type: text/plain; charset=utf-8'
-            )
-            if ($Config.Token) {
-                $argList += @('-H', ('Authorization: Bearer ' + $Config.Token))
-            }
-            $argList += @('--data-binary', '@-', $Config.Url)
-            $psi.Arguments = ($argList | ForEach-Object {
-                if ($_ -match '[\s"]') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ }
-            }) -join ' '
-            $psi.RedirectStandardInput = $true
-            $psi.RedirectStandardOutput = $true
-            $psi.RedirectStandardError = $true
-            $psi.UseShellExecute = $false
-            $psi.CreateNoWindow = $true
-            $psi.StandardOutputEncoding = [System.Text.Encoding]::UTF8
-
-            $proc = [System.Diagnostics.Process]::Start($psi)
-            $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-            $bytes = $utf8NoBom.GetBytes($Body)
-            $proc.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
-            $proc.StandardInput.Close()
-            $null = $proc.WaitForExit(22000)
-            if ($proc.HasExited -and $proc.ExitCode -eq 0) {
-                $out = $proc.StandardOutput.ReadToEnd()
-                if ($out -match '"id"\s*:') {
-                    return [pscustomobject]@{ Sent = $true; Transport = 'tor-socks5'; Error = $null }
+    # 1. Por Tor SOCKS5 si esta habilitado
+    if ($viaTor) {
+        $torErr = 'tor-socks5-down'
+        if (Test-TorSocksUp) {
+            for ($attempt = 1; $attempt -le $script:TorAttempts; $attempt++) {
+                $isoUser = if ($attempt -eq 1) { '' } else { 'fg' + ([guid]::NewGuid().ToString('N').Substring(0, 12)) }
+                $r = Invoke-NtfyTorPush -Url $Config.Url -Token $Config.Token -SafeTitle $safeTitle -Body $Body -Priority $Priority -Tags $Tags -IsolationUser $isoUser -MaxTimeSeconds $script:TorMaxTimeSeconds
+                if ($r.Sent) {
+                    return [pscustomobject]@{ Sent = $true; Transport = 'tor-socks5'; Error = $null; TorBlocked = $false; Fallback = $false }
                 }
+                $torErr = ('attempt-{0}: {1}' -f $attempt, $r.Error)
             }
-            if (-not $proc.HasExited) { try { $proc.Kill() } catch { $null = $_ } }
-        } catch {
-            $null = $_
         }
+        # Fail-closed: sin opt-in explicito no se usa HTTPS directo con ViaTor activo.
+        if (-not $allowDirect) {
+            return [pscustomobject]@{ Sent = $false; Transport = 'tor-failed'; Error = $torErr; TorBlocked = $true; Fallback = $false }
+        }
+    } else {
+        $torErr = 'tor-disabled'
     }
 
-    # 2. Respaldo HTTPS directo TLS 1.2+
+    # 2. Respaldo HTTPS directo TLS 1.2+ (solo modo autonomo u opt-in explicito)
     try {
         $headers = @{
             Title = $safeTitle
@@ -277,12 +375,9 @@ function Send-SnortNtfyPush {
         if ($Config.Token) { $headers['Authorization'] = 'Bearer ' + $Config.Token }
         $bodyBytes = ([System.Text.Encoding]::UTF8).GetBytes($Body)
         $resp = Invoke-RestMethod -Uri $Config.Url -Method Post -Headers $headers -Body $bodyBytes -ContentType 'text/plain; charset=utf-8' -TimeoutSec 12
-        if ($resp -and $resp.id) {
-            return [pscustomobject]@{ Sent = $true; Transport = 'https-direct'; Error = $null }
-        }
-        return [pscustomobject]@{ Sent = $true; Transport = 'https-direct'; Error = $null }
+        return [pscustomobject]@{ Sent = $true; Transport = 'https-direct'; Error = $(if ($viaTor) { $torErr } else { $null }); TorBlocked = $false; Fallback = $viaTor }
     } catch {
-        return [pscustomobject]@{ Sent = $false; Transport = 'failed'; Error = $_.Exception.GetType().Name }
+        return [pscustomobject]@{ Sent = $false; Transport = 'failed'; Error = $_.Exception.GetType().Name; TorBlocked = $false; Fallback = $viaTor }
     }
 }
 
@@ -297,12 +392,13 @@ if ($Test) {
     $stamp = [DateTime]::UtcNow.ToString('yyyy-MM-dd HH:mm:ss')
     $res = Send-SnortNtfyPush -Title "Fortaleza IDS [$hostTag] TEST" -Body "Prueba manual segura de alertas Snort IDS ($stamp UTC). Canal cifrado y operativo." -Priority 'default' -Tags 'shield,white_check_mark' -Config $cfg
     if ($res.Sent) {
+        if ($res.Fallback) { Write-NotifyLog 'WARN' "Fallback https-direct por fallo Tor ($($res.Error)); IP real expuesta al destino ntfy." }
         Write-NotifyLog 'INFO' "Notificacion manual enviada correctamente via $($res.Transport)."
         Write-Output "OK: Notificacion manual enviada via $($res.Transport)."
         exit 0
     } else {
-        Write-NotifyLog 'ERROR' "Fallo envio manual: $($res.Error)"
-        Write-Output "FALLO: No se pudo enviar la notificacion manual ($($res.Error))."
+        Write-NotifyLog 'WARN' "Fallo envio manual ($($res.Transport)): $($res.Error)"
+        Write-Error "Fallo envio manual ($($res.Transport)): $($res.Error)"
         exit 1
     }
 }
@@ -322,7 +418,10 @@ if (-not $acquired) {
     exit 0
 }
 
-Write-NotifyLog 'INFO' "Watcher snort-notify iniciado sobre $AlertFile (DefaultCooldown=${DefaultCooldownSeconds}s, DiscoveryCooldown=${DiscoveryCooldownSeconds}s)."
+$policyLabel = if ($cfg.ViaTor) {
+    if ($cfg.AllowDirectFallback) { 'Tor con fallback directo autorizado (opt-in)' } else { 'fail-closed: solo Tor, sin fallback directo' }
+} else { 'autonomo: HTTPS directo' }
+Write-NotifyLog 'INFO' "Watcher snort-notify iniciado sobre $AlertFile (DefaultCooldown=${DefaultCooldownSeconds}s, DiscoveryCooldown=${DiscoveryCooldownSeconds}s, politica=$policyLabel)."
 
 $offset = [long]0
 if ((Test-Path $AlertFile) -and (-not $FromStart)) {
@@ -332,6 +431,8 @@ if ((Test-Path $AlertFile) -and (-not $FromStart)) {
 $lastSentBySid = @{}
 $suppressedBySid = @{}
 $recentSendTimestamps = New-Object System.Collections.Generic.List[datetime]
+$torBackoffUntil = [DateTime]::MinValue
+$pendingDuringBackoff = 0
 $alertPattern = '^(?<ts>\S+)\s+\[\*\*\]\s+\[(?<gid>\d+):(?<sid>\d+):(?<rev>\d+)\]\s+(?<msg>.+?)\s+\[\*\*\]\s+(?:\[Classification:\s*(?<class>[^\]]+)\]\s+)?(?:\[Priority:\s*(?<prio>\d+)\]\s+)?\{(?<proto>[^}]+)\}\s+(?<src>\S+)\s+->\s+(?<dst>\S+)'
 
 while ($true) {
@@ -380,6 +481,16 @@ while ($true) {
                             continue
                         }
 
+                        # Backoff breve tras fallo de Tor: no bloquear el bucle 20 s por cada alerta acumulada.
+                        if ($now -lt $torBackoffUntil) {
+                            $suppressedBySid[$sid] = ([int]$suppressedBySid[$sid]) + 1
+                            $pendingDuringBackoff++
+                            if (($pendingDuringBackoff % 5) -eq 1) {
+                                Write-NotifyLog 'WARN' ("Tor en backoff hasta {0:HH:mm:ss}Z; eventos pendientes={1}; sin fallback directo." -f $torBackoffUntil.ToUniversalTime(), $pendingDuringBackoff)
+                            }
+                            continue
+                        }
+
                         # Limite global de rafagas: maximo 6 envios en 15s entre distintos SIDs
                         $cutoffBurst = $now.AddSeconds(-15)
                         for ($i = $recentSendTimestamps.Count - 1; $i -ge 0; $i--) {
@@ -409,11 +520,18 @@ while ($true) {
                         $body = "$msg$supNote | $proto | $srcSafe -> $dstSafe | $([DateTime]::UtcNow.ToString('yyyy-MM-dd HH:mm:ss')) UTC"
                         $push = Send-SnortNtfyPush -Title $title -Body $body -Priority $ntfyPrio -Tags $ntfyTags -Config $cfg
                         if ($push.Sent) {
+                            if ($push.Fallback) {
+                                Write-NotifyLog 'WARN' "Fallback https-direct por fallo Tor ($($push.Error)); IP real expuesta al destino ntfy."
+                            }
                             $lastSentBySid[$sid] = $now
                             [void]$recentSendTimestamps.Add($now)
+                            $pendingDuringBackoff = 0
                             Write-NotifyLog 'ALERT' "Push enviado ($($push.Transport)) SID=$sid Prio=$prio $srcSafe->$dstSafe$supNote"
+                        } elseif ($push.TorBlocked) {
+                            $torBackoffUntil = $now.AddSeconds($script:TorBackoffSeconds)
+                            Write-NotifyLog 'WARN' "Envio por Tor fallido ($($push.Error)); fail-closed activo (sin fallback https-direct). Backoff ${script:TorBackoffSeconds}s; eventos pendientes=$pendingDuringBackoff (SID=$sid)."
                         } else {
-                            Write-NotifyLog 'WARN' "Error enviando push SID=$sid : $($push.Error)"
+                            Write-NotifyLog 'WARN' "Error enviando push SID=$sid ($($push.Transport)): $($push.Error)"
                         }
                     }
                 }
