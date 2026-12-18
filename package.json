@@ -1,6 +1,6 @@
 {
   "name": "snort-fortress",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Snort 2.9.x Win64 IDS for Windows 10/11: works standalone or alongside The Fortress (AdGuard Home + Tor DNS + GoodbyeDPI)",
   "license": "MIT",

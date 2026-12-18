@@ -1,9 +1,9 @@
 # Snort Fortress
 
-**Current version: 1.0.0**
+**Current version: 1.1.0**
 
-Snort IDS 2.9.x Win64 for Windows 10/11 with installer, manager, verifier and
-uninstaller. It works **standalone** or **alongside The Fortress** (AdGuard
+Snort IDS 2.9.x Win64 for Windows 10/11 with installer, manager, verifier,
+uninstaller and graphical viewer. It works **standalone** or **alongside The Fortress** (AdGuard
 Home + Tor DNS + GoodbyeDPI). The mode is detected automatically: nothing has
 to be chosen or configured by hand.
 
@@ -31,7 +31,10 @@ what it finds on the machine.
 | `INSTALAR_SNORT.cmd` | Installs or repairs Snort IDS (elevates UAC and runs `scripts\install-snort.ps1`) |
 | `COMPROBAR_SNORT.cmd` | One-click full verification (`verify_snort.ps1`) |
 | `GESTOR_SNORT.cmd` | 12-option console manager (`snort-manager.ps1`) |
+| `VER_SNORT.exe` | Graphical viewer: status, alerts, rules/filters and system (no admin) |
 | `DESINSTALAR_SNORT.cmd` | Guided uninstall (`revert_snort.ps1`) |
+| `viewer\VerSnort.cs` | C# source of the viewer (WinForms, C# 5) |
+| `scripts\build-viewer.ps1` | Builds `VER_SNORT.exe` with the Windows `csc.exe` (`-Install` copies it to `C:\Snort`) |
 | `scripts\install-snort.ps1` | Installer with `-DryRun`, `-Undo` and optional local paths |
 | `scripts\snort-notify.ps1` | Alert watcher with rate limiting and ntfy push |
 | `scripts\snort-logrotate.ps1` | Log rotation and compression |
@@ -51,8 +54,9 @@ what it finds on the machine.
 - NSSM x64 in `C:\Snort\tools\nssm.exe`, in `PATH` or passed with `-NssmPath`
   (<https://nssm.cc/download>).
 
-The project downloads and redistributes no binaries: only scripts, rules and
-documentation.
+The project downloads and redistributes no third-party binaries: only scripts,
+rules and documentation, plus its own viewer `VER_SNORT.exe` compiled from
+`viewer\VerSnort.cs`.
 
 ## Installation
 
@@ -85,6 +89,29 @@ documentation.
 10. Full report in `C:\Snort\log`.
 11. Scheduled tasks.
 12. Detailed help.
+
+## Viewer (`VER_SNORT.exe`)
+
+Double-click `VER_SNORT.exe` (in `C:\Snort` after installing). It is a
+read-only WinForms window, with no console and no administrator rights:
+
+- **Summary**: service, mode (standalone/combined), rules, alerts and top SID
+cards, with the latest alert.
+- **Alerts**: search box, limit 200/500/1500/5000, selected alert detail and
+CSV export.
+- **Rules and filters**: grids of the 55 local rules and the 41 `event_filter`
+filters, with search.
+- **System**: `snort.conf` properties, services, scheduled tasks and log tails.
+- Toolbar: Refresh (F5), Open logs, Open `alert.ids`, open `GESTOR_SNORT.cmd`
+or `COMPROBAR_SNORT.cmd` (UAC) and 5 s auto-refresh.
+- The path can be changed with the `SNORT_FORTRESS_DIR` environment variable
+(default `C:\Snort`).
+- Headless checks: `VER_SNORT.exe --dump report.txt` (full report) and
+`VER_SNORT.exe --smoke output.txt` (opens the window, refreshes, closes and
+writes `SMOKE_OK`).
+- Rebuild: `powershell -ExecutionPolicy Bypass -File scripts\build-viewer.ps1`
+(or `-Install` to copy it to `C:\Snort`). It only needs the .NET Framework 4.x
+`csc.exe` included in Windows.
 
 ## Rules and filters
 
@@ -151,7 +178,7 @@ See [SECURITY.md](SECURITY.md). Every release publishes `SHA256SUMS` and an
 SLSA attestation:
 
 ```bash
-gh attestation verify snort-fortress-v1.0.0.zip --repo jpscalero/snort-fortress
+gh attestation verify snort-fortress-v1.1.0.zip --repo jpscalero/snort-fortress
 ```
 
 ## Documentation

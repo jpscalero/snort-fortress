@@ -56,6 +56,16 @@ jobs:
           }
           "OK: $($active.Count) reglas activas"
 
+      - name: Compilar visor VER_SNORT.exe
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & .\scripts\build-viewer.ps1 -OutputPath (Join-Path $env:RUNNER_TEMP 'VER_SNORT.exe')
+          $exe = Join-Path $env:RUNNER_TEMP 'VER_SNORT.exe'
+          $bytes = [System.IO.File]::ReadAllBytes($exe)
+          if (-not ($bytes.Length -gt 20000 -and $bytes[0] -eq 0x4D -and $bytes[1] -eq 0x5A)) { throw 'VER_SNORT.exe no es un ejecutable PE valido' }
+          'OK: visor VER_SNORT.exe compilado'
+
       - name: Launchers .cmd en CRLF
         shell: pwsh
         run: |

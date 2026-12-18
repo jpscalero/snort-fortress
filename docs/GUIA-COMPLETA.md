@@ -104,6 +104,7 @@ C:\Snort\
   backup-pre-install\            respaldo previo y preflight-state.json
   tools\nssm.exe                 NSSM
   snort-manager.ps1, verify_snort.ps1, revert_snort.ps1
+  VER_SNORT.exe                  visor gráfico (solo lectura, sin admin)
   INSTALAR_SNORT.cmd, COMPROBAR_SNORT.cmd, GESTOR_SNORT.cmd, DESINSTALAR_SNORT.cmd
 ```
 
@@ -206,3 +207,30 @@ Ver [VERIFICACION.md](VERIFICACION.md). Puntos clave:
   `Snort_*`, claves `SNORT_*` de `C:\AdGuardHome\config\.env` y `C:\Snort`;
   conserva logs con `-KeepLogs` y la carpeta con `-KeepSnortDir`. Restaura
   watchdog/manifiesto de The Fortress si existían.
+
+## 10. Visor gráfico (`VER_SNORT.exe`)
+
+Doble clic en `VER_SNORT.exe` (en `C:\Snort` tras instalar) para ver todo sin
+consola y sin permisos de administrador. La ventana se actualiza con F5 y,
+opcionalmente, cada 5 s:
+
+- **Resumen**: servicio `SnortIDS`, modo (autónomo o conjunto), reglas activas,
+alertas totales y de las últimas 24 h, top SID y última alerta.
+- **Alertas**: lista de `alert.ids` con buscador, límite configurable
+(200/500/1500/5000), detalle de la seleccionada y exportación a CSV.
+- **Reglas y filtros**: rejillas de `local.rules` y `threshold.conf` con
+búsqueda.
+- **Sistema**: propiedades de `snort.conf` (`HOME_NET`, `LOCAL_IP`,
+`GATEWAY_IP`, etc.), estado de servicios y tareas, y colas de los logs.
+- Barra: Actualizar, Abrir logs, Abrir `alert.ids`, abrir `GESTOR_SNORT.cmd` y
+`COMPROBAR_SNORT.cmd` (pide UAC) y casilla de auto-refresco.
+- Solo lectura: nunca modifica configuración, reglas, servicio ni tareas.
+- Ruta alternativa con la variable de entorno `SNORT_FORTRESS_DIR` (por
+defecto `C:\Snort`).
+- Comprobación sin interfaz: `VER_SNORT.exe --dump informe.txt` (informe de
+comprobación) y `VER_SNORT.exe --smoke salida.txt` (abre la ventana, refresca,
+cierra y escribe `SMOKE_OK`).
+- Recompilar tras cambiar `viewer\VerSnort.cs`:
+  `powershell -ExecutionPolicy Bypass -File scripts\build-viewer.ps1` (o
+  `-Install` para copiar el EXE a `C:\Snort`). Usa el `csc.exe` de .NET
+  Framework 4.x incluido en Windows; no necesita Visual Studio.

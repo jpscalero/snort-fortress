@@ -186,13 +186,13 @@ if ($DryRun) {
     Write-Host "  3. Renderizar config\snort.conf.template -> $SnortDir\etc\snort.conf"
     Write-Host "  4. Copiar config\local.rules -> $SnortDir\rules\local.rules y config\threshold.append -> $SnortDir\etc\threshold.conf"
     Write-Host "  5. Validar con snort.exe -T -c $SnortDir\etc\snort.conf"
-    Write-Host "  6. Desplegar snort-notify.ps1, snort-logrotate.ps1, snort-health.ps1, snort-manager.ps1, verify_snort.ps1 y lanzadores en $SnortDir"
+    Write-Host "  6. Desplegar snort-notify.ps1, snort-logrotate.ps1, snort-health.ps1, snort-manager.ps1, verify_snort.ps1, lanzadores y VER_SNORT.exe en $SnortDir"
     Write-Host "  7. Configurar servicio SnortIDS (NSSM) y tareas Snort_Notify_Watcher, Snort_LogRotate y Snort_Health"
     Write-Host "  8. Endurecer ACL de $SnortDir, notify.env y log\notify"
     if ($fortressPresent) {
         Write-Host "  9. Guardar respaldo de watchdog/manifiesto en $AdGuardDir\backup-pre-snort (sin tocar sus servicios)"
     }
-    Write-Host "  Siguiente paso tras instalar: GESTOR_SNORT.cmd o COMPROBAR_SNORT.cmd"
+    Write-Host "  Siguiente paso tras instalar: VER_SNORT.exe, GESTOR_SNORT.cmd o COMPROBAR_SNORT.cmd"
     exit 0
 }
 
@@ -355,13 +355,13 @@ $rulesMatch = [regex]::Match($tOut, '(\d+)\s+Snort rules read')
 $rulesLoaded = if ($rulesMatch.Success) { $rulesMatch.Groups[1].Value } else { '?' }
 Write-Ok "snort -T correcto: $rulesLoaded reglas cargadas."
 
-# 6. Desplegar scripts y lanzadores en C:\Snort
-Write-Step 'Desplegando scripts de operacion, gestor y verificador...'
+# 6. Desplegar scripts, lanzadores y visor en C:\Snort
+Write-Step 'Desplegando scripts de operacion, gestor, verificador y visor...'
 foreach ($sn in @('snort-notify.ps1', 'snort-logrotate.ps1', 'snort-health.ps1')) {
     $srcSn = Join-Path $PSScriptRoot $sn
     if (Test-Path -LiteralPath $srcSn) { Copy-Item -Path $srcSn -Destination (Join-Path $SnortDir $sn) -Force }
 }
-foreach ($rootFile in @('verify_snort.ps1', 'snort-manager.ps1', 'revert_snort.ps1', 'GESTOR_SNORT.cmd', 'COMPROBAR_SNORT.cmd', 'DESINSTALAR_SNORT.cmd')) {
+foreach ($rootFile in @('verify_snort.ps1', 'snort-manager.ps1', 'revert_snort.ps1', 'GESTOR_SNORT.cmd', 'COMPROBAR_SNORT.cmd', 'DESINSTALAR_SNORT.cmd', 'VER_SNORT.exe')) {
     $srcRoot = Join-Path $repoRoot $rootFile
     if (Test-Path -LiteralPath $srcRoot) { Copy-Item -Path $srcRoot -Destination (Join-Path $SnortDir $rootFile) -Force }
 }
@@ -477,9 +477,11 @@ Write-Host ("  Reglas         : {0} en {1}" -f $rulesLoaded, $rulesDest)
 Write-Host ("  Alertas        : {0}" -f (Join-Path $SnortDir 'log\alert.ids'))
 Write-Host ("  Gestor         : {0}" -f (Join-Path $SnortDir 'GESTOR_SNORT.cmd'))
 Write-Host ("  Verificador    : {0}" -f (Join-Path $SnortDir 'COMPROBAR_SNORT.cmd'))
+Write-Host ("  Visor          : {0}" -f (Join-Path $SnortDir 'VER_SNORT.exe'))
 Write-Host ''
 Write-Host '  Siguientes pasos:' -ForegroundColor Yellow
-Write-Host ("    1. Abre {0} para ver estado, alertas y reglas." -f (Join-Path $SnortDir 'GESTOR_SNORT.cmd'))
+Write-Host ("    1. Abre {0} para ver estado, alertas, reglas y sistema con interfaz grafica." -f (Join-Path $SnortDir 'VER_SNORT.exe'))
+Write-Host ("       O usa {0} en consola." -f (Join-Path $SnortDir 'GESTOR_SNORT.cmd'))
 Write-Host ("    2. Comprueba todo con {0} (opciones -SkipNtfyTest o -Standalone)." -f (Join-Path $SnortDir 'COMPROBAR_SNORT.cmd'))
 if ($fortressPresent) {
     Write-Host '    3. The Fortress detectado: Snort ya convive con AdGuard Home, Tor y GoodbyeDPI.'

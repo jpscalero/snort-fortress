@@ -64,6 +64,9 @@ test('archivos y lanzadores esperados', () => {
     'scripts/snort-logrotate.ps1',
     'scripts/snort-health.ps1',
     'scripts/console-utf8.ps1',
+    'scripts/build-viewer.ps1',
+    'viewer/VerSnort.cs',
+    'VER_SNORT.exe',
     'config/snort.conf.template',
     'config/local.rules',
     'config/threshold.append',
@@ -96,7 +99,8 @@ test('los .ps1 tienen BOM UTF-8, los .cmd usan CRLF y no hay IPs de red de ejemp
     'scripts/snort-notify.ps1',
     'scripts/snort-logrotate.ps1',
     'scripts/snort-health.ps1',
-    'scripts/console-utf8.ps1'
+    'scripts/console-utf8.ps1',
+    'scripts/build-viewer.ps1'
   ];
   for (const f of list) {
     const b = fs.readFileSync(path.join(root, f));
@@ -163,6 +167,24 @@ test('desinstalador: restaura desde backups y quita tareas/servicios propios', (
   assert.match(r, /watchdog\.ps1/);
 });
 
+test('visor VER_SNORT.exe: binario nativo, fuente WinForms y compilacion', () => {
+  const exe = fs.readFileSync(path.join(root, 'VER_SNORT.exe'));
+  assert.deepEqual([...exe.subarray(0, 2)], [0x4d, 0x5a], 'VER_SNORT.exe no tiene cabecera MZ');
+  assert.ok(exe.length > 20000, 'VER_SNORT.exe demasiado pequeno');
+  const cs = read('viewer/VerSnort.cs');
+  for (const needle of ['System.Windows.Forms', 'TabControl', 'Resumen', 'Alertas', 'Reglas y filtros', 'Sistema', '--dump', '--smoke', 'SNORT_FORTRESS_DIR', 'alert.ids']) {
+    assert.ok(cs.includes(needle), `VerSnort.cs no contiene ${needle}`);
+  }
+  const build = read('scripts/build-viewer.ps1');
+  assert.match(build, /csc\.exe/);
+  assert.match(build, /\/target:winexe/);
+  assert.match(build, /VerSnort\.cs/);
+  assert.match(build, /VER_SNORT\.exe/);
+  assert.match(build, /\[switch\]\$Install/);
+  const inst = read('scripts/install-snort.ps1');
+  assert.ok(inst.includes("'VER_SNORT.exe'"), 'install-snort.ps1 no despliega VER_SNORT.exe');
+});
+
 test('version y notas de release coherentes', () => {
   const pkg = JSON.parse(read('package.json'));
   assert.match(pkg.version, /^\d+\.\d+\.\d+$/);
@@ -177,5 +199,8 @@ test('version y notas de release coherentes', () => {
   assert.match(rel, /snort-fortress-\$\{VER\}\.zip/);
   assert.match(rel, /Snort Fortress \$\{\{ env\.VERSION \}\}/);
   assert.match(rel, /SHA256SUMS/);
+  assert.match(rel, /VER_SNORT\.exe/);
   assert.match(rel, /attest-build-provenance/);
+  const ci = read('.github/workflows/ci.yml');
+  assert.match(ci, /build-viewer\.ps1/);
 });

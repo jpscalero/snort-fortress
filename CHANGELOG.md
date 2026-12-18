@@ -4,6 +4,30 @@ Todos los cambios relevantes de Snort Fortress se documentan aquí. El formato
 sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el
 versionado [SemVer](https://semver.org/lang/es/).
 
+## [1.1.0] - 2026-12-18
+
+Añade el visor nativo `VER_SNORT.exe` para ver todo el estado de Snort
+Fortress con interfaz gráfica, sin consola y sin permisos de administrador.
+
+### Añadido
+
+- `VER_SNORT.exe`: visor WinForms autónomo (solo .NET Framework 4.x, sin
+dependencias externas) con cuatro pestañas: **Resumen** (servicio, modo,
+reglas, alertas, top SID y última alerta), **Alertas** (buscador, límite
+200/500/1500/5000, detalle y exportación CSV), **Reglas y filtros** (dos
+rejillas con búsqueda) y **Sistema** (propiedades, servicios, tareas y colas de
+logs). Auto-refresco opcional cada 5 s, abrir logs y lanzar `GESTOR_SNORT.cmd`
+o `COMPROBAR_SNORT.cmd` con UAC.
+- `viewer\VerSnort.cs`: código fuente C# del visor, compilado con el `csc.exe`
+incorporado en Windows (`/target:winexe`, C# 5).
+- `scripts\build-viewer.ps1`: compila el visor y, con `-Install`, lo copia a
+`C:\Snort\VER_SNORT.exe`; admite `SNORT_FORTRESS_DIR`.
+- Modos sin interfaz `--dump <archivo>` (informe de comprobación) y
+`--smoke <archivo>` (abre la ventana, refresca, cierra y escribe `SMOKE_OK`).
+- El instalador despliega `VER_SNORT.exe` en `C:\Snort`.
+- El release adjunta `VER_SNORT.exe` como asset directo; `SHA256SUMS` incluye
+el ZIP y el EXE, y la CI compila el visor en cada cambio.
+
 ## [1.0.0] - 2026-12-18
 
 Primera versión independiente de Snort Fortress, extraída de The Fortress
