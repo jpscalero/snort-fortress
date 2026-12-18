@@ -1,0 +1,26 @@
+# Aviso de componentes de terceros
+
+Snort Fortress es software MIT (ver `LICENSE`) que **no descarga ni redistribuye**
+binarios de terceros: el usuario instala Snort, Npcap y NSSM, y el instalador
+solo usa las copias locales ya presentes en el equipo. Estos componentes
+conservan sus propias licencias:
+
+| Componente | Origen | Licencia | Uso en Snort Fortress |
+| --- | --- | --- | --- |
+| Snort 2.9.x Win64 IDS | Cisco Talos / Snort | GPL-2.0 | Motor IDS. Lo instala el usuario (o pasa un instalador local). |
+| Npcap (o WinPcap) | Npcap / Nmap Project | Licencia propia de Npcap (gratuita para uso no comercial y educativa) | Captura de paquetes en Windows. Lo instala el usuario (con Loopback Support). |
+| NSSM | NSSM Project | Dominio publico | Registra Snort como servicio de Windows. Lo aporta el usuario en `C:\Snort\tools\nssm.exe`, en `PATH` o con `-NssmPath`. |
+| ntfy | ntfy.sh (binwiederhier) | Apache-2.0 (servidor); el cliente es HTTPS | Notificaciones push opcionales. No se redistribuye. |
+| The Fortress (AdGuard Home + Tor DNS + GoodbyeDPI) | jpscalero | MIT | Opcional. Si esta instalado, Snort se integra automaticamente. |
+
+Snort es una marca registrada de Cisco Systems, Inc. Npcap es una marca de
+Nmap Software LLC. Snort Fortress no esta afiliado a Cisco, Talos, Nmap ni ntfy.
+
+Los textos legales completos de cada componente estan en los paquetes que
+instala el usuario o en sus sitios oficiales:
+
+- Snort: <https://www.snort.org/>
+- Npcap: <https://npcap.com/>
+- NSSM: <https://nssm.cc/>
+- ntfy: <https://ntfy.sh/>
+- The Fortress: <https://github.com/jpscalero/adguardhome-tor-dns-fortress>

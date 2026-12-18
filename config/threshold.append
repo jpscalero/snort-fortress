@@ -1,0 +1,45 @@
+# --- The Fortress: filtros anti-ruido (2026-12-14) ---
+# Limitan el registro por origen; la deteccion sigue activa.
+event_filter gen_id 1, sig_id 1000001, type limit, track by_src, count 1, seconds 60
+event_filter gen_id 1, sig_id 1000002, type limit, track by_src, count 1, seconds 60
+event_filter gen_id 1, sig_id 1000003, type limit, track by_src, count 1, seconds 60
+event_filter gen_id 1, sig_id 1000004, type limit, track by_src, count 1, seconds 60
+event_filter gen_id 1, sig_id 1000005, type limit, track by_src, count 1, seconds 60
+event_filter gen_id 1, sig_id 1000006, type limit, track by_src, count 1, seconds 60
+event_filter gen_id 1, sig_id 1000007, type limit, track by_src, count 1, seconds 60
+event_filter gen_id 1, sig_id 1000008, type limit, track by_src, count 1, seconds 60
+event_filter gen_id 1, sig_id 1000009, type limit, track by_src, count 1, seconds 60
+event_filter gen_id 1, sig_id 1000010, type limit, track by_src, count 1, seconds 60
+event_filter gen_id 1, sig_id 1000011, type limit, track by_src, count 1, seconds 60
+event_filter gen_id 1, sig_id 1000040, type limit, track by_src, count 1, seconds 60
+event_filter gen_id 1, sig_id 1000060, type limit, track by_src, count 1, seconds 300
+event_filter gen_id 1, sig_id 1000061, type limit, track by_src, count 1, seconds 300
+event_filter gen_id 1, sig_id 1000062, type limit, track by_src, count 1, seconds 300
+event_filter gen_id 1, sig_id 1000070, type limit, track by_src, count 1, seconds 120
+event_filter gen_id 1, sig_id 1000071, type limit, track by_src, count 1, seconds 120
+event_filter gen_id 1, sig_id 1000072, type limit, track by_src, count 1, seconds 120
+# --- The Fortress: filtros anti-ruido 2.2.7 ---
+# Limitan el registro por origen; la deteccion sigue activa.
+event_filter gen_id 1, sig_id 1000090, type limit, track by_src, count 1, seconds 60
+event_filter gen_id 1, sig_id 1000091, type limit, track by_src, count 1, seconds 60
+event_filter gen_id 1, sig_id 1000092, type limit, track by_src, count 1, seconds 60
+event_filter gen_id 1, sig_id 1000093, type limit, track by_src, count 1, seconds 60
+event_filter gen_id 1, sig_id 1000094, type limit, track by_src, count 1, seconds 60
+event_filter gen_id 1, sig_id 1000095, type limit, track by_src, count 1, seconds 60
+event_filter gen_id 1, sig_id 1000096, type limit, track by_src, count 1, seconds 120
+event_filter gen_id 1, sig_id 1000097, type limit, track by_src, count 1, seconds 120
+event_filter gen_id 1, sig_id 1000098, type limit, track by_src, count 1, seconds 120
+event_filter gen_id 1, sig_id 1000099, type limit, track by_src, count 1, seconds 120
+event_filter gen_id 1, sig_id 1000100, type limit, track by_src, count 1, seconds 120
+event_filter gen_id 1, sig_id 1000101, type limit, track by_src, count 1, seconds 120
+event_filter gen_id 1, sig_id 1000102, type limit, track by_src, count 1, seconds 120
+event_filter gen_id 1, sig_id 1000103, type limit, track by_src, count 1, seconds 120
+event_filter gen_id 1, sig_id 1000104, type limit, track by_src, count 1, seconds 120
+event_filter gen_id 1, sig_id 1000105, type limit, track by_src, count 1, seconds 120
+event_filter gen_id 1, sig_id 1000106, type limit, track by_src, count 1, seconds 120
+event_filter gen_id 1, sig_id 1000107, type limit, track by_src, count 1, seconds 120
+event_filter gen_id 1, sig_id 1000108, type limit, track by_src, count 1, seconds 120
+event_filter gen_id 1, sig_id 1000109, type limit, track by_src, count 1, seconds 120
+event_filter gen_id 1, sig_id 1000110, type limit, track by_src, count 1, seconds 120
+event_filter gen_id 1, sig_id 1000111, type limit, track by_src, count 1, seconds 120
+event_filter gen_id 1, sig_id 1000112, type limit, track by_src, count 1, seconds 120

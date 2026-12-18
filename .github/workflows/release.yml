@@ -1,0 +1,113 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Tag ya existente, por ejemplo v1.0.0'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  release:
+    name: Empaquetar y publicar
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolver version, validar tag y hacer checkout exacto
+        env:
+          DISPATCH_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            VER="${DISPATCH_VERSION}"
+          else
+            VER="${GITHUB_REF_NAME}"
+          fi
+          if ! printf '%s' "$VER" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::La version debe ser un tag vX.Y.Z, no '$VER'."
+            exit 1
+          fi
+          git fetch --tags --force
+          if ! git rev-parse -q --verify "refs/tags/${VER}" >/dev/null; then
+            echo "::error::El tag ${VER} no existe. Crea el tag antes de lanzar el release."
+            exit 1
+          fi
+          git checkout --force "refs/tags/${VER}"
+          EXACT="$(git describe --exact-match --tags HEAD 2>/dev/null || true)"
+          if [ "$EXACT" != "$VER" ]; then
+            echo "::error::HEAD no es el tag ${VER} (es '${EXACT}'). Se rechaza empaquetar una rama."
+            exit 1
+          fi
+          if ! grep -q "## \[${VER#v}\]" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md no contiene la entrada ## [${VER#v}]."
+            exit 1
+          fi
+          if ! grep -q "^# Snort Fortress ${VER}$" docs/RELEASE-NOTES.md; then
+            echo "::error::docs/RELEASE-NOTES.md no empieza por '# Snort Fortress ${VER}'."
+            exit 1
+          fi
+          echo "VERSION=${VER}" >> "$GITHUB_ENV"
+          echo "Publicando ${VER} desde $(git rev-parse --short HEAD)."
+
+      - name: Construir paquete y verificar que no falta nada
+        run: |
+          set -euo pipefail
+          VER="${VERSION}"
+          mkdir -p dist
+          # git archive empaqueta exactamente lo versionado: sin listas manuales.
+          git archive --format=zip --prefix="snort-fortress-${VER}/" -o "dist/snort-fortress-${VER}.zip" HEAD
+          git ls-tree -r --name-only "$VER" | sort > dist/expected.txt
+          unzip -Z1 "dist/snort-fortress-${VER}.zip" \
+            | sed "s#^snort-fortress-${VER}/##" \
+            | grep -v '/$' \
+            | grep -v '^$' \
+            | sort > dist/actual.txt
+          if ! diff -u dist/expected.txt dist/actual.txt; then
+            echo "::error::El ZIP no coincide con los ficheros versionados del tag."
+            exit 1
+          fi
+          ( cd dist && sha256sum "snort-fortress-${VER}.zip" > SHA256SUMS )
+          echo "--- contenido ---"
+          cat dist/SHA256SUMS
+          echo "--- resumen del zip ---"
+          unzip -l "dist/snort-fortress-${VER}.zip" | tail -3
+          echo "--- ficheros: $(wc -l < dist/actual.txt) ---"
+
+      - name: Generar atestacion criptografica SLSA del paquete
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-path: 'dist/snort-fortress-${{ env.VERSION }}.zip'
+
+      - name: Generar cuerpo de la release
+        run: |
+          set -euo pipefail
+          {
+            echo "# Snort Fortress ${VERSION}"
+            echo ""
+            cat docs/RELEASE-NOTES.md
+          } > dist/release-body.md
+          cat dist/release-body.md
+
+      - name: Publicar release
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          name: 'Snort Fortress ${{ env.VERSION }}'
+          tag_name: ${{ env.VERSION }}
+          files: |
+            dist/snort-fortress-*.zip
+            dist/SHA256SUMS
+          generate_release_notes: false
+          body_path: dist/release-body.md
+          fail_on_unmatched_files: true

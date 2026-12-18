@@ -1,0 +1,20 @@
+* text=auto
+
+# Line endings explicitos para evitar roturas entre Windows y Linux
+*.sh text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.js text eol=lf
+*.mjs text eol=lf
+*.json text eol=lf
+*.py text eol=lf
+*.md text eol=lf
+Dockerfile* text eol=lf
+torrc* text eol=lf
+unbound.conf* text eol=lf
+
+*.ps1 text eol=crlf
+*.psd1 text eol=crlf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.vbs text eol=crlf

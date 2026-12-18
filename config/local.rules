@@ -1,0 +1,79 @@
+# ==============================================================================
+# Reglas locales Snort 2.9.20 - The Fortress (Windows 11)
+# ASCII only: Snort 2.9 en Windows no interpreta UTF-8 en msg.
+# Cada regla en una linea, SID > 1000000, rev incremental
+# ==============================================================================
+
+# --- Regla 1: Acceso a dominios monitorizados ---
+alert tcp any any -> any [80,8080] (msg:"Alguien esta intentando acceder a Facebook"; content:"facebook"; http_header; nocase; classtype:policy-violation; sid:1000001; rev:3;)
+alert udp any any -> any 53 (msg:"Alguien esta intentando acceder a Facebook (DNS)"; content:"facebook"; nocase; classtype:policy-violation; sid:1000002; rev:3;)
+alert tcp any any -> any [80,8080] (msg:"Acceso a dominio monitorizado (Instagram)"; content:"instagram"; http_header; nocase; classtype:policy-violation; sid:1000003; rev:3;)
+alert tcp any any -> any [80,8080] (msg:"Acceso a dominio monitorizado (TikTok)"; content:"tiktok"; http_header; nocase; classtype:policy-violation; sid:1000004; rev:3;)
+alert tcp any any -> any [80,8080] (msg:"Acceso a dominio monitorizado (Pastebin)"; content:"pastebin.com"; http_header; nocase; classtype:policy-violation; sid:1000005; rev:3;)
+alert tcp any any -> any 443 (msg:"Acceso TLS a Facebook (SNI)"; content:"facebook"; nocase; ssl_state:client_hello; classtype:policy-violation; sid:1000006; rev:1;)
+alert tcp any any -> any 443 (msg:"Acceso TLS a Instagram (SNI)"; content:"instagram"; nocase; ssl_state:client_hello; classtype:policy-violation; sid:1000007; rev:1;)
+alert tcp any any -> any 443 (msg:"Acceso TLS a TikTok (SNI)"; content:"tiktok"; nocase; ssl_state:client_hello; classtype:policy-violation; sid:1000008; rev:1;)
+alert tcp any any -> any 443 (msg:"Acceso TLS a Pastebin (SNI)"; content:"pastebin.com"; nocase; ssl_state:client_hello; classtype:policy-violation; sid:1000009; rev:1;)
+
+# --- Regla 2: ICMP / Ping entre equipos de la red ---
+alert icmp $HOME_NET any -> $HOME_NET any (msg:"Haciendo ping entre equipos de la red"; itype:8; classtype:icmp-event; sid:1000010; rev:2;)
+alert icmp !$HOME_NET any -> $LOCAL_IP any (msg:"Ping externo hacia maquina protegida"; itype:8; classtype:icmp-event; sid:1000011; rev:2;)
+
+# --- Regla 3: Escaneo Nmap al servidor DNS/Web (puertos 53 y 80) y escaneos stealth ---
+alert tcp any any -> [$LOCAL_IP,127.0.0.1] [53,80] (msg:"Escaneo Nmap detectado contra el servidor DNS"; flags:S,12; classtype:network-scan; sid:1000020; rev:3;)
+alert tcp any any -> [$LOCAL_IP,127.0.0.1] [53,80] (msg:"Escaneo Nmap detectado contra el servidor DNS (FIN)"; flags:F,12; classtype:network-scan; sid:1000021; rev:3;)
+alert tcp any any -> [$LOCAL_IP,127.0.0.1] [53,80] (msg:"Escaneo Nmap detectado contra el servidor DNS (XMAS)"; flags:FPU,12; classtype:network-scan; sid:1000022; rev:3;)
+alert tcp any any -> [$LOCAL_IP,127.0.0.1] [53,80] (msg:"Escaneo Nmap detectado contra el servidor DNS (NULL)"; flags:0; classtype:network-scan; sid:1000023; rev:3;)
+alert tcp any any -> [$LOCAL_IP,127.0.0.1] [53,80] (msg:"Escaneo Nmap detectado contra el servidor DNS (Payload)"; content:"Nmap"; nocase; classtype:network-scan; sid:1000024; rev:3;)
+alert tcp any any -> $HOME_NET any (msg:"Escaneo Nmap FIN detectado en red local"; flags:F,12; classtype:network-scan; sid:1000025; rev:2;)
+alert tcp any any -> $HOME_NET any (msg:"Escaneo Nmap XMAS detectado en red local"; flags:FPU,12; classtype:network-scan; sid:1000026; rev:2;)
+alert tcp any any -> $HOME_NET any (msg:"Escaneo Nmap NULL detectado en red local"; flags:0; classtype:network-scan; sid:1000027; rev:2;)
+alert tcp any any -> $HOME_NET any (msg:"Posible barrido SYN de puertos detectado en LAN"; flags:S,12; detection_filter:track by_src, count 20, seconds 3; classtype:network-scan; sid:1000028; rev:2;)
+
+# --- Regla 4: Intento de conexion SSH ---
+alert tcp any any -> [$LOCAL_IP,127.0.0.1] 22 (msg:"Intento de conexion SSH a maquina protegida"; flags:S,12; classtype:attempted-recon; sid:1000030; rev:3;)
+
+# --- Regla 5: Intento de conexion RDP a la maquina protegida ---
+alert tcp any any -> $LOCAL_IP 3389 (msg:"Intento de conexion RDP"; flags:S,12; classtype:attempted-recon; sid:1000040; rev:3;)
+
+# --- Regla 6: Fuga DNS fuera de AdGuard (excluye 127.0.0.1, router local $GATEWAY_IP e IP local) ---
+alert udp $HOME_NET any -> ![127.0.0.1,$GATEWAY_IP,$LOCAL_IP] 53 (msg:"Posible fuga DNS fuera de AdGuard"; classtype:policy-violation; sid:1000050; rev:3;)
+alert tcp $HOME_NET any -> ![127.0.0.1,$GATEWAY_IP,$LOCAL_IP] 53 (msg:"Posible fuga DNS fuera de AdGuard (TCP)"; flags:S,12; classtype:policy-violation; sid:1000051; rev:3;)
+
+# --- Regla 7: Trafico de descubrimiento local (mDNS, LLMNR, NBT-NS) ---
+alert udp any any -> any 5353 (msg:"Trafico de descubrimiento local detectado (mDNS)"; classtype:misc-activity; sid:1000060; rev:2;)
+alert udp any any -> any 5355 (msg:"Trafico de descubrimiento local detectado (LLMNR)"; classtype:misc-activity; sid:1000061; rev:2;)
+alert udp any any -> any [137,138] (msg:"Trafico de descubrimiento local detectado (NBT-NS)"; classtype:misc-activity; sid:1000062; rev:2;)
+
+# --- Regla 8: Posible ataque WPAD (DNS/Descubrimiento y HTTP) ---
+alert udp any any -> any [53,5353,5355,137] (msg:"Posible ataque WPAD"; content:"wpad"; nocase; classtype:attempted-recon; sid:1000070; rev:2;)
+alert tcp any any -> any [80,8080] (msg:"Posible ataque WPAD (HTTP/TCP)"; content:"wpad"; http_header; nocase; classtype:attempted-recon; sid:1000071; rev:3;)
+alert tcp any any -> any [80,8080] (msg:"Posible ataque WPAD (wpad.dat)"; content:"/wpad.dat"; http_uri; nocase; classtype:attempted-recon; sid:1000072; rev:1;)
+
+# --- Reglas adicionales The Fortress: fuga DoT y acceso a puertos internos ---
+alert tcp $HOME_NET any -> !$HOME_NET 853 (msg:"Posible fuga DNS-over-TLS (puerto 853) fuera de Tor"; flags:S,12; classtype:policy-violation; sid:1000080; rev:2;)
+alert tcp ![127.0.0.1] any -> $LOCAL_IP [3000,5335,5336,5350,9050,9051] (msg:"Intento de acceso externo a puerto interno de The Fortress"; flags:S,12; classtype:attempted-recon; sid:1000081; rev:2;)
+# --- Reglas 2.2.7 The Fortress: fuerza bruta, escaneos, acceso remoto, protocolos inseguros y descargas ---
+alert tcp any any -> $LOCAL_IP 22 (msg:"Posible fuerza bruta SSH contra maquina protegida"; flags:S,12; detection_filter:track by_src, count 6, seconds 60; classtype:attempted-admin; sid:1000090; rev:1;)
+alert tcp any any -> $LOCAL_IP 3389 (msg:"Posible fuerza bruta RDP contra maquina protegida"; flags:S,12; detection_filter:track by_src, count 6, seconds 60; classtype:attempted-admin; sid:1000091; rev:1;)
+alert tcp any any -> $LOCAL_IP [21,22,23,25,53,80,110,135,139,143,443,445,993,995,1433,3306,3389,5900,8080] (msg:"Posible escaneo de puertos comunes a maquina protegida"; flags:S,12; detection_filter:track by_src, count 8, seconds 5; classtype:network-scan; sid:1000092; rev:1;)
+alert tcp any any -> $LOCAL_IP any (msg:"Posible barrido SYN de puertos a maquina protegida"; flags:S,12; detection_filter:track by_src, count 25, seconds 10; classtype:network-scan; sid:1000093; rev:1;)
+alert icmp any any -> $LOCAL_IP any (msg:"Posible flood ICMP contra maquina protegida"; itype:8; detection_filter:track by_src, count 20, seconds 5; classtype:attempted-dos; sid:1000094; rev:1;)
+alert tcp !$HOME_NET any -> $LOCAL_IP [21,22,23,445,3389] (msg:"Intento de acceso remoto desde fuera de la LAN"; flags:S,12; classtype:attempted-admin; sid:1000095; rev:1;)
+alert tcp $HOME_NET any -> !$HOME_NET 23 (msg:"Uso de Telnet sin cifrar hacia Internet"; flags:S,12; classtype:policy-violation; sid:1000096; rev:1;)
+alert tcp $HOME_NET any -> !$HOME_NET 21 (msg:"Uso de FTP sin cifrar hacia Internet"; flags:S,12; classtype:policy-violation; sid:1000097; rev:1;)
+alert tcp $HOME_NET any -> !$HOME_NET 445 (msg:"Intento de conexion SMB (445) hacia Internet"; flags:S,12; classtype:policy-violation; sid:1000098; rev:1;)
+alert tcp $HOME_NET any -> !$HOME_NET 3389 (msg:"Intento de conexion RDP (3389) hacia Internet"; flags:S,12; classtype:policy-violation; sid:1000099; rev:1;)
+alert udp $HOME_NET any -> !$HOME_NET 1900 (msg:"Trafico SSDP/UPnP hacia Internet (posible amplificacion)"; classtype:policy-violation; sid:1000100; rev:1;)
+alert tcp $HOME_NET any -> !$HOME_NET [1337,4444,4445,6667,31337] (msg:"Conexion saliente a puerto sospechoso (backdoor o C2)"; flags:S,12; classtype:trojan-activity; sid:1000101; rev:1;)
+alert tcp !$HOME_NET any -> $LOCAL_IP [1337,4444,4445,6667,31337] (msg:"Conexion entrante desde Internet a puerto de backdoor"; flags:S,12; classtype:trojan-activity; sid:1000102; rev:1;)
+alert icmp $HOME_NET any -> !$HOME_NET any (msg:"Paquete ICMP grande hacia Internet (posible exfiltracion)"; itype:8; dsize:>100; classtype:policy-violation; sid:1000103; rev:1;)
+alert tcp $HOME_NET any -> !$HOME_NET 5900 (msg:"Intento de conexion VNC (5900) hacia Internet"; flags:S,12; classtype:policy-violation; sid:1000104; rev:1;)
+alert tcp $HOME_NET any -> !$HOME_NET [80,8080] (msg:"User-Agent curl hacia Internet"; content:"User-Agent|3a| curl"; http_header; nocase; classtype:policy-violation; sid:1000105; rev:1;)
+alert tcp $HOME_NET any -> !$HOME_NET [80,8080] (msg:"User-Agent wget hacia Internet"; content:"User-Agent|3a| wget"; http_header; nocase; classtype:policy-violation; sid:1000106; rev:1;)
+alert tcp $HOME_NET any -> !$HOME_NET [80,8080] (msg:"User-Agent PowerShell hacia Internet"; content:"WindowsPowerShell"; http_header; nocase; classtype:policy-violation; sid:1000107; rev:1;)
+alert tcp $HOME_NET any -> !$HOME_NET [80,8080] (msg:"User-Agent python-requests hacia Internet"; content:"python-requests"; http_header; nocase; classtype:policy-violation; sid:1000108; rev:1;)
+alert tcp $HOME_NET any -> !$HOME_NET [80,8080] (msg:"User-Agent Go-http-client hacia Internet"; content:"Go-http-client"; http_header; nocase; classtype:policy-violation; sid:1000109; rev:1;)
+alert tcp $HOME_NET any -> !$HOME_NET [80,8080] (msg:"Descarga de ejecutable .exe por HTTP"; content:".exe"; http_uri; nocase; classtype:policy-violation; sid:1000110; rev:1;)
+alert tcp $HOME_NET any -> !$HOME_NET [80,8080] (msg:"Descarga de script .ps1 por HTTP"; content:".ps1"; http_uri; nocase; classtype:policy-violation; sid:1000111; rev:1;)
+alert tcp $HOME_NET any -> !$HOME_NET [80,8080] (msg:"Descarga de script .bat por HTTP"; content:".bat"; http_uri; nocase; classtype:policy-violation; sid:1000112; rev:1;)
